@@ -1,0 +1,135 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-loja_virtual}
+      POSTGRES_USER: ${POSTGRES_USER:-loja_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-loja_app} -d ${POSTGRES_DB:-loja_virtual}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: apps/api-gateway/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      GATEWAY_PORT: 3000
+      JWT_SECRET: ${JWT_SECRET:-replace-with-a-long-random-secret}
+      JWT_ISSUER: ${JWT_ISSUER:-loja-virtual}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-loja-virtual-api}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      TENANT_SERVICE_URL: http://tenant-service:3002
+      SUBSCRIPTION_SERVICE_URL: http://subscription-service:3003
+    ports:
+      - "${GATEWAY_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      identity-service:
+        condition: service_healthy
+      tenant-service:
+        condition: service_healthy
+      subscription-service:
+        condition: service_healthy
+
+  identity-service:
+    build:
+      context: .
+      dockerfile: services/identity/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      IDENTITY_PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-loja_app}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-loja_virtual}?schema=identity
+      JWT_SECRET: ${JWT_SECRET:-replace-with-a-long-random-secret}
+      JWT_ISSUER: ${JWT_ISSUER:-loja-virtual}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-loja-virtual-api}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+      TENANT_SERVICE_URL: http://tenant-service:3002
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  tenant-service:
+    build:
+      context: .
+      dockerfile: services/tenant/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      TENANT_PORT: 3002
+      DATABASE_URL: postgresql://${POSTGRES_USER:-loja_app}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-loja_virtual}?schema=tenant
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+      SUBSCRIPTION_SERVICE_URL: http://subscription-service:3003
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "3002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  subscription-service:
+    build:
+      context: .
+      dockerfile: services/subscription/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      SUBSCRIPTION_PORT: 3003
+      DATABASE_URL: postgresql://${POSTGRES_USER:-loja_app}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-loja_virtual}?schema=subscription
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "3003"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_data:
+  redis_data:

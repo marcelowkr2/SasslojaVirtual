@@ -1,0 +1,23 @@
+{
+  "name": "loja-virtual-saas",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "services/*"
+  ],
+  "scripts": {
+    "dev:gateway": "npm run start:dev -w apps/api-gateway",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down",
+    "docker:clean": "docker compose down -v --remove-orphans"
+  },
+  "engines": {
+    "node": ">=22",
+    "npm": ">=10"
+  }
+}
