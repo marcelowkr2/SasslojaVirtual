@@ -146,12 +146,24 @@ export class OrderService {
     } catch {
       throw new ServiceUnavailableException("Tenant service is unavailable");
     }
+    if (response.status === 404 || response.status === 204) {
+      throw new NotFoundException("Store domain is not active");
+    }
     if (!response.ok) throw new ServiceUnavailableException("Could not resolve the store domain");
-    const resolution = await response.json() as {
+    const body = await response.text();
+    if (!body.trim() || body.trim() === "null") {
+      throw new NotFoundException("Store domain is not active");
+    }
+    let resolution: {
       tenant_id?: string;
       store_id?: string;
       status?: string;
     } | null;
+    try {
+      resolution = JSON.parse(body) as typeof resolution;
+    } catch {
+      throw new ServiceUnavailableException("Tenant service returned invalid domain data");
+    }
     if (!resolution?.tenant_id || !resolution.store_id || resolution.status !== "active") {
       throw new NotFoundException("Store domain is not active");
     }

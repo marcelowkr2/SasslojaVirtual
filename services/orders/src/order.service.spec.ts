@@ -124,4 +124,13 @@ describe("OrderService", () => {
     expect(created).toMatchObject({ id: "order-id" });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("treats an empty tenant domain response as an inactive store", async () => {
+    const service = new OrderService(new FakeOrderRepository());
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(service.createPublicOrder(checkoutInput, "request-key-789"))
+      .rejects.toThrow("Store domain is not active");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });
