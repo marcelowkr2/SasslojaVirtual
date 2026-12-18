@@ -34,6 +34,15 @@ export class IdentityRepository implements OnModuleInit, OnModuleDestroy {
         consumed_at timestamptz,
         created_at timestamptz NOT NULL DEFAULT now()
       );
+      CREATE TABLE IF NOT EXISTS identity.platform_admins (
+        user_id uuid PRIMARY KEY REFERENCES identity.users(id) ON DELETE CASCADE,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS identity.platform_admin_bootstrap (
+        singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+        used_by uuid NOT NULL REFERENCES identity.users(id),
+        used_at timestamptz NOT NULL DEFAULT now()
+      );
     `);
   }
 
@@ -55,6 +64,44 @@ export class IdentityRepository implements OnModuleInit, OnModuleDestroy {
       [id],
     );
     return result.rows[0] ?? null;
+  }
+
+  async platformRolesForUser(userId: string) {
+    const result = await this.pool.query(
+      `SELECT 'superadmin' AS role FROM identity.platform_admins WHERE user_id=$1`,
+      [userId],
+    );
+    return result.rows.map((row) => row.role as string);
+  }
+
+  async addFirstPlatformAdmin(userId: string) {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const claim = await client.query(
+        `INSERT INTO identity.platform_admin_bootstrap(singleton,used_by)
+         SELECT true,$1
+         WHERE NOT EXISTS (SELECT 1 FROM identity.platform_admins)
+         ON CONFLICT (singleton) DO NOTHING
+         RETURNING singleton`,
+        [userId],
+      );
+      if (!claim.rowCount) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      await client.query(
+        "INSERT INTO identity.platform_admins(user_id) VALUES($1)",
+        [userId],
+      );
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async createUser(email: string, passwordHash: string, name: string) {

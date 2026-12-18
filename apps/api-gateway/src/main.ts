@@ -7,8 +7,18 @@ import { AppModule } from "./app.module";
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
   app.use(helmet());
+  const exactOrigins = process.env.CORS_ORIGINS?.split(",").map((origin) => origin.trim()).filter(Boolean) ?? [];
+  const subdomainPattern = process.env.CORS_SUBDOMAIN_PATTERN
+    ? new RegExp(process.env.CORS_SUBDOMAIN_PATTERN)
+    : /^https?:\/\/(?:[a-z0-9-]+\.)?(?:localhost|plataforma\.local)(:\d+)?$/i;
   app.enableCors({
-    origin: process.env.CORS_ORIGINS?.split(",") ?? false,
+    origin(origin: string | undefined, callback: (error: Error | null, allow?: boolean) => void) {
+      if (!origin || exactOrigins.includes(origin) || subdomainPattern.test(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
     credentials: true,
   });
   const port = Number(process.env.GATEWAY_PORT ?? 3000);

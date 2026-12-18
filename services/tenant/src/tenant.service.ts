@@ -81,6 +81,32 @@ export class TenantService {
     return store;
   }
 
+  async updateStoreBranding(
+    tenantId: string,
+    actorRoles: string[],
+    storeId: string,
+    input: { name?: string; logoUrl?: string; bannerUrl?: string; headline?: string | null; subtitle?: string | null },
+  ) {
+    this.requireRole(actorRoles, ["owner", "administrator", "manager"]);
+    const store = await this.repository.findStore(tenantId, storeId);
+    if (!store) throw new NotFoundException("Store not found");
+    const currentSettings = typeof store.settings === "object" && store.settings
+      ? store.settings as Record<string, unknown>
+      : {};
+    const settings = { ...currentSettings };
+    if (input.logoUrl !== undefined) settings.logoUrl = input.logoUrl;
+    if (input.bannerUrl !== undefined) settings.bannerUrl = input.bannerUrl;
+    if (input.headline !== undefined) settings.headline = input.headline;
+    if (input.subtitle !== undefined) settings.subtitle = input.subtitle;
+    return this.repository.updateStoreSettings(tenantId, storeId, settings, input.name);
+  }
+
+  async getStoreReference(tenantId: string, storeId: string) {
+    const store = await this.repository.findStore(tenantId, storeId);
+    if (!store) throw new NotFoundException("Store not found");
+    return { tenantId, storeId: store.id };
+  }
+
   async addDomain(tenantId: string, actorRoles: string[], storeId: string, domain: string) {
     this.requireRole(actorRoles, ["owner", "administrator", "manager"]);
     await this.getStore(tenantId, storeId);
@@ -88,16 +114,41 @@ export class TenantService {
     if (!/^(?=.{1,253}$)(?!-)[a-z0-9-]+(?:\.[a-z0-9-]+)*(?:\.[a-z]{2,})$/.test(normalized)) {
       throw new ConflictException("Domain is invalid");
     }
+    const platformBaseDomain = process.env.PLATFORM_BASE_DOMAIN?.trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+    const platformSubdomain = platformBaseDomain && normalized.endsWith(`.${platformBaseDomain}`)
+      ? normalized.slice(0, -(platformBaseDomain.length + 1))
+      : null;
+    if (platformSubdomain !== null) {
+      const reservedSubdomains = new Set(["admin", "api", "media", "painel", "www"]);
+      if (platformSubdomain.includes(".") || reservedSubdomains.has(platformSubdomain)) {
+        throw new ConflictException("Platform subdomain is unavailable");
+      }
+    }
     return this.repository.addDomain(
       tenantId,
       storeId,
       normalized,
-      normalized.endsWith(".plataforma.local") ? "subdomain" : "custom",
+      normalized.endsWith(".plataforma.local") ||
+        normalized.endsWith(".localhost") ||
+        platformSubdomain !== null
+        ? "subdomain"
+        : "custom",
     );
   }
 
-  resolveDomain(domain: string) {
-    return this.repository.resolveDomain(domain);
+  async resolveDomain(domain: string) {
+    const resolution = await this.repository.resolveDomain(domain);
+    return resolution?.status === "active" ? resolution : null;
+  }
+
+  listDomains(tenantId: string, actorRoles: string[], storeId: string) {
+    this.requireRole(actorRoles, ["owner", "administrator", "manager"]);
+    return this.repository.listDomains(tenantId, storeId);
+  }
+
+  listPlatformTenants(platformRoles: string[], search: string, limit: number, offset: number) {
+    this.requirePlatformRole(platformRoles, "superadmin");
+    return this.repository.listPlatformTenants(search, limit, offset);
   }
 
   verifyInternalToken(token: string | undefined) {
@@ -109,6 +160,12 @@ export class TenantService {
   requireRole(actualRoles: string[], allowed: string[]) {
     if (!actualRoles.some((role) => allowed.includes(role))) {
       throw new ForbiddenException("Insufficient tenant permissions");
+    }
+  }
+
+  requirePlatformRole(actualRoles: string[], required: string) {
+    if (!actualRoles.includes(required)) {
+      throw new ForbiddenException("Insufficient platform permissions");
     }
   }
 

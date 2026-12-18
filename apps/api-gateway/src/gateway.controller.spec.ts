@@ -14,6 +14,8 @@ describe("GatewayController", () => {
         identity: "/api/v1/identity",
         tenant: "/api/v1/tenant",
         subscription: "/api/v1/subscription",
+        catalog: "/api/v1/catalog",
+        orders: "/api/v1/orders",
       },
     });
 
@@ -27,5 +29,6 @@ describe("GatewayController", () => {
     expect(shouldForwardHeader("transfer-encoding")).toBe(false);
     expect(shouldForwardHeader("x-request-id")).toBe(false);
     expect(shouldForwardHeader("content-type")).toBe(true);
+    expect(shouldForwardHeader("idempotency-key")).toBe(true);
   });
 });

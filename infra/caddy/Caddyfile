@@ -1,0 +1,7 @@
+http://*.localhost {
+	reverse_proxy storefront:3005
+}
+
+http://localhost {
+	reverse_proxy storefront:3005
+}

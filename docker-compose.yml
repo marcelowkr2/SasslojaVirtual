@@ -31,6 +31,36 @@ services:
       timeout: 5s
       retries: 20
 
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    command: ["/data"]
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-loja_storage}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-change-me-storage}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "${S3_API_PORT:-9000}:9000"
+      - "${S3_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - object_storage_data:/data
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports:
+      - "${STOREFRONT_SUBDOMAIN_PORT:-8085}:80"
+      - "${CADDY_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      storefront:
+        condition: service_started
+
   api-gateway:
     build:
       context: .
@@ -43,11 +73,15 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-loja-virtual}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-loja-virtual-api}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3004,http://localhost:3005}
+      CORS_SUBDOMAIN_PATTERN: ${CORS_SUBDOMAIN_PATTERN:-}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       IDENTITY_SERVICE_URL: http://identity-service:3001
       TENANT_SERVICE_URL: http://tenant-service:3002
       SUBSCRIPTION_SERVICE_URL: http://subscription-service:3003
+      CATALOG_SERVICE_URL: http://catalog-service:3004
+      ORDERS_SERVICE_URL: http://orders-service:3005
     ports:
       - "${GATEWAY_PORT:-3000}:3000"
     depends_on:
@@ -61,6 +95,44 @@ services:
         condition: service_healthy
       subscription-service:
         condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+      orders-service:
+        condition: service_healthy
+
+  admin:
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
+        NEXT_PUBLIC_STORE_BASE_DOMAIN: ${NEXT_PUBLIC_STORE_BASE_DOMAIN:-localhost}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    ports:
+      - "${ADMIN_PORT:-3004}:3000"
+    depends_on:
+      api-gateway:
+        condition: service_started
+
+  storefront:
+    build:
+      context: .
+      dockerfile: apps/storefront/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3005
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
+    ports:
+      - "${STOREFRONT_PORT:-3005}:3005"
+    depends_on:
+      api-gateway:
+        condition: service_started
 
   identity-service:
     build:
@@ -75,6 +147,7 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:-loja-virtual}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-loja-virtual-api}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+      SUPERADMIN_BOOTSTRAP_TOKEN: ${SUPERADMIN_BOOTSTRAP_TOKEN:-}
       TENANT_SERVICE_URL: http://tenant-service:3002
     depends_on:
       postgres:
@@ -97,7 +170,13 @@ services:
       TENANT_PORT: 3002
       DATABASE_URL: postgresql://${POSTGRES_USER:-loja_app}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-loja_virtual}?schema=tenant
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+      PLATFORM_BASE_DOMAIN: ${PLATFORM_BASE_DOMAIN:-}
       SUBSCRIPTION_SERVICE_URL: http://subscription-service:3003
+      S3_ENDPOINT: http://rustfs:9000
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-http://localhost:9000}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-loja_storage}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-change-me-storage}
+      S3_BUCKET: ${S3_BUCKET:-loja-products}
     depends_on:
       postgres:
         condition: service_healthy
@@ -130,6 +209,71 @@ services:
       timeout: 5s
       retries: 20
 
+  catalog-service:
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      CATALOG_PORT: 3004
+      DATABASE_URL: postgresql://${POSTGRES_USER:-loja_app}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-loja_virtual}?schema=catalog
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+      TENANT_SERVICE_URL: http://tenant-service:3002
+      SUBSCRIPTION_SERVICE_URL: http://subscription-service:3003
+      S3_ENDPOINT: http://rustfs:9000
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-http://localhost:9000}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-loja_storage}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-change-me-storage}
+      S3_BUCKET: ${S3_BUCKET:-loja-products}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      tenant-service:
+        condition: service_healthy
+      subscription-service:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+    expose:
+      - "3004"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3004/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  orders-service:
+    build:
+      context: .
+      dockerfile: services/orders/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      ORDERS_PORT: 3005
+      DATABASE_URL: postgresql://${POSTGRES_USER:-loja_app}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-loja_virtual}?schema=commerce
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-replace-internal-token}
+      TENANT_SERVICE_URL: http://tenant-service:3002
+      CATALOG_SERVICE_URL: http://catalog-service:3004
+      ALLOW_LOCAL_CHECKOUT: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      tenant-service:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+    expose:
+      - "3005"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3005/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
 volumes:
   postgres_data:
   redis_data:
+  object_storage_data:
+  caddy_data:
+  caddy_config:

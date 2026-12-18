@@ -5,6 +5,7 @@ export type AuthenticatedRequestContext = {
   userId: string;
   tenantId: string;
   roles: string[];
+  platformRoles: string[];
   requestId: string;
 };
 
@@ -45,6 +46,9 @@ export class RequestContextService {
         tenantId: payload.tenantId,
         roles: Array.isArray(payload.roles)
           ? payload.roles.filter((role): role is string => typeof role === "string")
+          : [],
+        platformRoles: Array.isArray(payload.platformRoles)
+          ? payload.platformRoles.filter((role): role is string => typeof role === "string")
           : [],
         requestId,
       };

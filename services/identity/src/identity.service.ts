@@ -1,21 +1,27 @@
 import { ConflictException, Injectable, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { IdentityRepository } from "./identity.repository";
+
+function matchesBootstrapToken(expected: string, provided: string) {
+  const expectedHash = createHash("sha256").update(expected).digest();
+  const providedHash = createHash("sha256").update(provided).digest();
+  return timingSafeEqual(expectedHash, providedHash);
+}
 
 @Injectable()
 export class IdentityService {
   constructor(private readonly repository: IdentityRepository) {}
 
-  async register(input: { email: string; password: string; name: string }) {
+  async register(input: { email: string; password: string; name: string; companyName?: string }) {
     const existing = await this.repository.findUserByEmail(input.email);
     if (existing) {
       throw new ConflictException("An account with this email already exists");
     }
     const passwordHash = await bcrypt.hash(input.password, 12);
     const user = await this.repository.createUser(input.email, passwordHash, input.name);
-    const companyName = (input as { companyName?: string }).companyName?.trim();
+    const companyName = input.companyName?.trim();
     if (companyName) {
       try {
         await this.createInitialTenant(user.id, companyName);
@@ -36,9 +42,15 @@ export class IdentityService {
       throw new UnauthorizedException("Account is inactive");
     }
 
+    const platformRoles = await this.repository.platformRolesForUser(user.id);
     const memberships = await this.getMemberships(user.id);
     if (!memberships.length) {
-      return { user: { id: user.id, email: user.email, name: user.name }, memberships, accessToken: null };
+      return {
+        user: { id: user.id, email: user.email, name: user.name },
+        memberships,
+        platformRoles,
+        accessToken: null,
+      };
     }
     const membership = input.tenantId
       ? memberships.find((item: { tenantId: string }) => item.tenantId === input.tenantId)
@@ -54,6 +66,7 @@ export class IdentityService {
         sid: sessionId,
         tenantId: membership.tenantId,
         roles: membership.roles,
+        platformRoles,
       },
       process.env.JWT_SECRET!,
       {
@@ -68,9 +81,28 @@ export class IdentityService {
       user: { id: user.id, email: user.email, name: user.name },
       membership,
       memberships,
+      platformRoles,
       accessToken,
       expiresAt: expiresAt.toISOString(),
     };
+  }
+
+  async bootstrapFirstSuperadmin(userId: string, token: string) {
+    const configuredToken = process.env.SUPERADMIN_BOOTSTRAP_TOKEN;
+    if (!configuredToken) {
+      throw new ServiceUnavailableException("Superadmin bootstrap is not configured");
+    }
+    if (!matchesBootstrapToken(configuredToken, token)) {
+      throw new UnauthorizedException("Invalid superadmin bootstrap token");
+    }
+    const user = await this.repository.findUserById(userId);
+    if (!user || user.status !== "active") {
+      throw new UnauthorizedException("Active account is required");
+    }
+    if (!(await this.repository.addFirstPlatformAdmin(userId))) {
+      throw new ConflictException("The initial superadmin has already been configured");
+    }
+    return { userId, platformRoles: ["superadmin"] };
   }
 
   async requestPasswordReset(email: string) {
@@ -84,6 +116,7 @@ export class IdentityService {
         new Date(Date.now() + 30 * 60 * 1000),
       );
     }
+
     return { message: "If the account exists, password reset instructions will be sent" };
   }
 

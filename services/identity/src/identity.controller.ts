@@ -20,6 +20,9 @@ const ResetSchema = z.object({
   token: z.string().min(32).max(128),
   password: z.string().min(12).max(128),
 });
+const SuperadminBootstrapSchema = z.object({
+  token: z.string().min(32).max(256),
+});
 
 @Controller()
 export class IdentityController {
@@ -38,6 +41,18 @@ export class IdentityController {
   @Post("/auth/login")
   login(@Body() body: unknown) {
     return this.service.login(LoginSchema.parse(body));
+  }
+
+  @Post("/auth/superadmin/bootstrap")
+  bootstrapSuperadmin(
+    @Body() body: unknown,
+    @Headers("x-authenticated-user-id") userId: string,
+  ) {
+    if (!userId) throw new UnauthorizedException("Authenticated user is required");
+    return this.service.bootstrapFirstSuperadmin(
+      userId,
+      SuperadminBootstrapSchema.parse(body).token,
+    );
   }
 
   @Post("/auth/password-recovery")

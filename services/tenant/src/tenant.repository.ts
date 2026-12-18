@@ -1,6 +1,20 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { Pool } from "pg";
 
+export type PlatformTenantSummary = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  created_at: Date;
+  owner_name: string | null;
+  owner_email: string | null;
+  stores_count: number;
+  plan_name: string | null;
+  subscription_status: string | null;
+  current_period_end: Date | null;
+};
+
 @Injectable()
 export class TenantRepository implements OnModuleInit, OnModuleDestroy {
   private readonly pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -157,10 +171,26 @@ export class TenantRepository implements OnModuleInit, OnModuleDestroy {
     return result.rows[0] ?? null;
   }
 
+  async updateStoreSettings(
+    tenantId: string,
+    storeId: string,
+    settings: Record<string, unknown>,
+    name?: string,
+  ) {
+    const result = await this.pool.query(
+      `UPDATE tenant.stores
+       SET name=COALESCE($4,name), settings=$3::jsonb, updated_at=now()
+       WHERE tenant_id=$1 AND id=$2
+       RETURNING id,tenant_id,name,slug,status,settings,created_at,updated_at`,
+      [tenantId, storeId, JSON.stringify(settings), name ?? null],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async addDomain(tenantId: string, storeId: string, domain: string, type: string) {
     const result = await this.pool.query(
-      "INSERT INTO tenant.store_domains(tenant_id,store_id,domain,type) VALUES($1,$2,lower($3),$4) RETURNING id,tenant_id,store_id,domain,type,status",
-      [tenantId, storeId, domain, type],
+      "INSERT INTO tenant.store_domains(tenant_id,store_id,domain,type,status) VALUES($1,$2,lower($3),$4,$5) RETURNING id,tenant_id,store_id,domain,type,status",
+      [tenantId, storeId, domain, type, type === "subdomain" ? "active" : "pending"],
     );
     return result.rows[0];
   }
@@ -175,5 +205,68 @@ export class TenantRepository implements OnModuleInit, OnModuleDestroy {
       [domain],
     );
     return result.rows[0] ?? null;
+  }
+
+  async listDomains(tenantId: string, storeId: string) {
+    const result = await this.pool.query(
+      `SELECT id,tenant_id,store_id,domain,type,status,verified_at,created_at
+       FROM tenant.store_domains
+       WHERE tenant_id=$1 AND store_id=$2
+       ORDER BY created_at DESC`,
+      [tenantId, storeId],
+    );
+    return result.rows;
+  }
+
+  async listPlatformTenants(search: string, limit: number, offset: number) {
+    const pattern = `%${search}%`;
+    const [tenants, count] = await Promise.all([
+      this.pool.query(
+        `SELECT t.id,t.name,t.slug,t.status,t.created_at,
+                owner.name AS owner_name,owner.email AS owner_email,
+                store_summary.stores_count,
+                subscription.plan_name,subscription.subscription_status,
+                subscription.current_period_end
+         FROM tenant.tenants t
+         LEFT JOIN LATERAL (
+           SELECT u.name,u.email
+           FROM tenant.tenant_members tm
+           JOIN identity.users u ON u.id=tm.user_id
+           WHERE tm.tenant_id=t.id AND tm.status='active' AND u.status='active'
+           ORDER BY CASE WHEN 'owner'=ANY(tm.roles) THEN 0 ELSE 1 END,tm.created_at
+           LIMIT 1
+         ) owner ON true
+         LEFT JOIN LATERAL (
+           SELECT count(*)::integer AS stores_count
+           FROM tenant.stores s
+           WHERE s.tenant_id=t.id
+         ) store_summary ON true
+         LEFT JOIN LATERAL (
+           SELECT p.name AS plan_name,sub.status AS subscription_status,sub.current_period_end
+           FROM subscription.subscriptions sub
+           JOIN subscription.plans p ON p.id=sub.plan_id
+           WHERE sub.tenant_id=t.id
+           ORDER BY sub.created_at DESC
+           LIMIT 1
+         ) subscription ON true
+         WHERE ($1='' OR t.name ILIKE $2 OR t.slug ILIKE $2)
+         ORDER BY t.created_at DESC
+         LIMIT $3 OFFSET $4`,
+        [search, pattern, limit, offset],
+      ),
+      this.pool.query(
+        `SELECT count(*)::integer AS total
+         FROM tenant.tenants t
+         WHERE ($1='' OR t.name ILIKE $2 OR t.slug ILIKE $2)`,
+        [search, pattern],
+      ),
+    ]);
+
+    return {
+      items: tenants.rows as PlatformTenantSummary[],
+      total: count.rows[0].total as number,
+      limit,
+      offset,
+    };
   }
 }

@@ -5,6 +5,7 @@ import {
   Headers,
   HttpException,
   Logger,
+  PayloadTooLargeException,
   Req,
   Res,
 } from "@nestjs/common";
@@ -16,6 +17,8 @@ const ROUTES: Record<string, string> = {
   identity: process.env.IDENTITY_SERVICE_URL ?? "http://identity-service:3001",
   tenant: process.env.TENANT_SERVICE_URL ?? "http://tenant-service:3002",
   subscription: process.env.SUBSCRIPTION_SERVICE_URL ?? "http://subscription-service:3003",
+  catalog: process.env.CATALOG_SERVICE_URL ?? "http://catalog-service:3004",
+  orders: process.env.ORDERS_SERVICE_URL ?? "http://orders-service:3005",
 };
 const FORWARDED_CLIENT_HEADERS = new Set([
   "accept",
@@ -24,6 +27,7 @@ const FORWARDED_CLIENT_HEADERS = new Set([
   "idempotency-key",
   "x-correlation-id",
 ]);
+const MAX_PROXY_BODY_BYTES = 5 * 1024 * 1024;
 
 @Controller()
 export class GatewayController {
@@ -41,6 +45,8 @@ export class GatewayController {
         identity: "/api/v1/identity",
         tenant: "/api/v1/tenant",
         subscription: "/api/v1/subscription",
+        catalog: "/api/v1/catalog",
+        orders: "/api/v1/orders",
       },
     };
   }
@@ -89,6 +95,9 @@ export class GatewayController {
       headers["x-authenticated-user-id"] = context.userId;
       headers["x-authenticated-tenant-id"] = context.tenantId;
       headers["x-authenticated-roles"] = context.roles.join(",");
+      if (context.platformRoles.length) {
+        headers["x-authenticated-platform-roles"] = context.platformRoles.join(",");
+      }
     }
 
     let upstream: globalThis.Response;
@@ -103,6 +112,7 @@ export class GatewayController {
         redirect: "manual",
       });
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       this.logger.error(
         `Proxy request to ${service} failed: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -129,15 +139,15 @@ export function shouldForwardHeader(name: string) {
 }
 
 async function readRequestBody(request: Request): Promise<Buffer> {
-  if (Buffer.isBuffer(request.body)) return request.body;
-  if (typeof request.body === "string") return Buffer.from(request.body);
+  if (Buffer.isBuffer(request.body)) return enforceBodyLimit(request.body);
+  if (typeof request.body === "string") return enforceBodyLimit(Buffer.from(request.body));
   if (request.body !== undefined) {
     const contentType = request.headers["content-type"] ?? "";
     if (contentType.includes("application/x-www-form-urlencoded")) {
-      return Buffer.from(new URLSearchParams(request.body).toString());
+      return enforceBodyLimit(Buffer.from(new URLSearchParams(request.body).toString()));
     }
     if (contentType.includes("application/json") || contentType.includes("+json")) {
-      return Buffer.from(JSON.stringify(request.body));
+      return enforceBodyLimit(Buffer.from(JSON.stringify(request.body)));
     }
     throw new HttpException(
       { code: "UNSUPPORTED_BODY", message: "Unsupported request body content type" },
@@ -146,8 +156,21 @@ async function readRequestBody(request: Request): Promise<Buffer> {
   }
 
   const chunks: Buffer[] = [];
+  let size = 0;
   for await (const chunk of request) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > MAX_PROXY_BODY_BYTES) {
+      throw new PayloadTooLargeException("Request body exceeds the 5 MB limit");
+    }
+    chunks.push(buffer);
   }
-  return Buffer.concat(chunks);
+  return Buffer.concat(chunks, size);
+}
+
+function enforceBodyLimit(body: Buffer) {
+  if (body.length > MAX_PROXY_BODY_BYTES) {
+    throw new PayloadTooLargeException("Request body exceeds the 5 MB limit");
+  }
+  return body;
 }

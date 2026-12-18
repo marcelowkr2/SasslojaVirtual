@@ -2,7 +2,9 @@ node_modules/
 dist/
 .next/
 coverage/
+*.tsbuildinfo
 .env
 .env.local
+.env.hostinger
 *.log
 .DS_Store
