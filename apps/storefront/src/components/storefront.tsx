@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 type Category = {
   id: string;
   name: string;
+  icon?: string;
 };
 
 type StoreBranding = {
@@ -19,6 +20,7 @@ type StoreBranding = {
 
 type Product = {
   id: string;
+  category_id: string | null;
   name: string;
   slug: string;
   description: string | null;
@@ -42,10 +44,10 @@ const DEMO_CATEGORIES = [
 ];
 
 const DEMO_PRODUCTS: Product[] = [
-  { id: "1", name: "Vestido Midi Floral", slug: "vestido-midi-floral", description: null, sku: "MODA-001", price_cents: 14990, compare_at_price_cents: 18990, stock_quantity: 12, variants_count: 0, images: [{ id: "1", public_url: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=700&q=85", alt_text: "Vestido Midi Floral" }] },
-  { id: "2", name: "Tênis Casual Branco", slug: "tenis-casual-branco", description: null, sku: "MODA-002", price_cents: 12990, compare_at_price_cents: null, stock_quantity: 18, variants_count: 0, images: [{ id: "2", public_url: "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=700&q=85", alt_text: "Tênis Casual Branco" }] },
-  { id: "3", name: "Bolsa Transversal Premium", slug: "bolsa-transversal-premium", description: null, sku: "MODA-003", price_cents: 19990, compare_at_price_cents: null, stock_quantity: 8, variants_count: 0, images: [{ id: "3", public_url: "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=700&q=85", alt_text: "Bolsa Transversal Premium" }] },
-  { id: "4", name: "Óculos de Sol Aviador", slug: "oculos-de-sol-aviador", description: null, sku: "MODA-004", price_cents: 8990, compare_at_price_cents: null, stock_quantity: 20, variants_count: 0, images: [{ id: "4", public_url: "https://images.unsplash.com/photo-1511499767150-a48a237f0083?auto=format&fit=crop&w=700&q=85", alt_text: "Óculos de Sol Aviador" }] },
+  { id: "1", category_id: "vestidos", name: "Vestido Midi Floral", slug: "vestido-midi-floral", description: null, sku: "MODA-001", price_cents: 14990, compare_at_price_cents: 18990, stock_quantity: 12, variants_count: 0, images: [{ id: "1", public_url: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=700&q=85", alt_text: "Vestido Midi Floral" }] },
+  { id: "2", category_id: "calcados", name: "Tênis Casual Branco", slug: "tenis-casual-branco", description: null, sku: "MODA-002", price_cents: 12990, compare_at_price_cents: null, stock_quantity: 18, variants_count: 0, images: [{ id: "2", public_url: "https://images.unsplash.com/photo-1549298916-b41d501d3772?auto=format&fit=crop&w=700&q=85", alt_text: "Tênis Casual Branco" }] },
+  { id: "3", category_id: "bolsas", name: "Bolsa Transversal Premium", slug: "bolsa-transversal-premium", description: null, sku: "MODA-003", price_cents: 19990, compare_at_price_cents: null, stock_quantity: 8, variants_count: 0, images: [{ id: "3", public_url: "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=700&q=85", alt_text: "Bolsa Transversal Premium" }] },
+  { id: "4", category_id: "beleza", name: "Óculos de Sol Aviador", slug: "oculos-de-sol-aviador", description: null, sku: "MODA-004", price_cents: 8990, compare_at_price_cents: null, stock_quantity: 20, variants_count: 0, images: [{ id: "4", public_url: "https://images.unsplash.com/photo-1511499767150-a48a237f0083?auto=format&fit=crop&w=700&q=85", alt_text: "Óculos de Sol Aviador" }] },
 ];
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000").replace(/\/$/, "");
@@ -54,7 +56,9 @@ export function Storefront() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, CartLine>>({});
+  const [favorites, setFavorites] = useState<string[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [storeContext, setStoreContext] = useState<StoreContext | null>(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
@@ -106,12 +110,14 @@ export function Storefront() {
 
   const filteredProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return products;
     return products.filter((product) =>
-      product.name.toLowerCase().includes(term) ||
-      product.sku?.toLowerCase().includes(term),
+      (!selectedCategoryId || product.category_id === selectedCategoryId) &&
+      (!term ||
+        product.name.toLowerCase().includes(term) ||
+        product.sku?.toLowerCase().includes(term)),
     );
-  }, [products, search]);
+  }, [products, search, selectedCategoryId]);
+  const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
   const cartCount = useMemo(
     () => Object.values(cart).reduce((count, line) => count + line.quantity, 0),
     [cart],
@@ -153,6 +159,14 @@ export function Storefront() {
         },
       };
     });
+  }
+
+  function toggleFavorite(productId: string) {
+    setFavorites((current) =>
+      current.includes(productId)
+        ? current.filter((id) => id !== productId)
+        : [...current, productId],
+    );
   }
 
   async function submitCheckout(event: React.FormEvent<HTMLFormElement>) {
@@ -231,23 +245,20 @@ export function Storefront() {
   return (
     <main className="storefront">
       <header className="store-header">
-        <a className="store-brand" href="#" aria-label="AuraModa início">
+        <a className="store-brand" href="#" aria-label={`${storeName} início`}>
           {logoUrl
             ? <img className="store-brand-logo" src={logoUrl} alt={storeName} />
             : <><span>{logoTextFirst}</span>{logoTextRest && <strong>{logoTextRest}</strong>}</>}
         </a>
-        <nav className="store-nav" aria-label="Categorias principais">
-          <button type="button"><Icon name="grid" /> Categorias <Icon name="chevron" /></button>
-          <a href="#novidades">Novidades</a>
-          <a href="#promocoes">Promoções</a>
-          <a href="#mais-vendidos">Mais vendidos</a>
+        <nav className="store-nav" aria-label="Navegação da loja">
+          <a href="#categories" onClick={() => setSelectedCategoryId(null)}>Categorias</a>
+          <a href="#products">Produtos</a>
         </nav>
         <form className="store-search" onSubmit={(event) => event.preventDefault()}>
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Pesquisar produtos" aria-label="Pesquisar produtos" />
           <button type="submit" aria-label="Buscar"><Icon name="search" /></button>
         </form>
         <div className="store-actions">
-          <button type="button"><Icon name="user" /><span>Minha conta</span></button>
           <button type="button" className="cart-button" aria-label={`Carrinho com ${cartCount} itens`} onClick={() => setCartOpen((open) => !open)}>
             <Icon name="cart" /><b>{cartCount}</b>
           </button>
@@ -260,7 +271,7 @@ export function Storefront() {
             <span className="hero-kicker">NOVA COLEÇÃO</span>
             <h1>{headline}</h1>
             <p>{subtitle}</p>
-            <button type="button">Ver novidades</button>
+            <a href="#products">Ver produtos</a>
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="hero-flower hero-flower-left" />
@@ -273,39 +284,56 @@ export function Storefront() {
         </section>
 
         <section className="benefits" aria-label="Benefícios">
-          <Benefit icon="truck" title="Entrega rápida" text="Para todo o Brasil" />
-          <Benefit icon="exchange" title="Troca fácil" text="Até 7 dias para trocar" />
-          <Benefit icon="card" title="Pagamento" text="Combine com a loja" />
-          <Benefit icon="shield" title="Compra segura" text="Seus dados protegidos" />
+          <Benefit icon="grid" title="Catálogo atualizado" text="Produtos ativos da loja" />
+          <Benefit icon="card" title="Pedido sem cobrança" text="Pagamento combinado depois" />
+          <Benefit icon="shield" title="Estoque verificado" text="Sem reserva de unidades" />
+          <Benefit icon="truck" title="Frete sob consulta" text="Confirmado pela loja" />
         </section>
 
-        <section className="category-section">
+        <section className="category-section" id="categories">
           <div className="section-heading">
-            <h2>Categorias em destaque</h2>
-            <button type="button">Ver todas</button>
+            <h2>Categorias</h2>
+            <button type="button" onClick={() => setSelectedCategoryId(null)}>Ver todas</button>
           </div>
           <div className="category-grid">
-            {categories.map((category) => ({ ...category, icon: "category" })).map((category) => (
-              <button type="button" className="category-card" key={category.id}>
-                <span className={`category-illustration ${category.icon}`}><CategoryArt icon={category.icon} /></span>
+            {categories.map((category) => (
+              <button
+                type="button"
+                className={`category-card${selectedCategoryId === category.id ? " selected" : ""}`}
+                key={category.id}
+                aria-pressed={selectedCategoryId === category.id}
+                onClick={() => setSelectedCategoryId((current) => current === category.id ? null : category.id)}
+              >
+                <span className={`category-illustration ${category.icon ?? "category"}`}><CategoryArt icon={category.icon ?? "category"} /></span>
                 <strong>{category.name}</strong>
               </button>
             ))}
           </div>
         </section>
 
-        <section className="product-section" id="mais-vendidos">
+        <section className="product-section" id="products">
           <div className="section-heading">
-            <h2>Mais vendidos</h2>
-            <button type="button">Ver todos</button>
+            <div>
+              <h2>{selectedCategory?.name ?? "Produtos"}</h2>
+              <small className="product-count">{filteredProducts.length} {filteredProducts.length === 1 ? "produto" : "produtos"}</small>
+            </div>
+            {(selectedCategoryId || search) && (
+              <button type="button" onClick={() => { setSelectedCategoryId(null); setSearch(""); }}>Limpar filtros</button>
+            )}
           </div>
           <div className="product-grid">
             {filteredProducts.map((product) => (
               <article className="product-card" key={product.id}>
-                <button type="button" className="favorite" aria-label={`Favoritar ${product.name}`}><Icon name="heart" /></button>
+                <button
+                  type="button"
+                  className={`favorite${favorites.includes(product.id) ? " active" : ""}`}
+                  aria-label={`${favorites.includes(product.id) ? "Remover dos favoritos" : "Favoritar"} ${product.name}`}
+                  aria-pressed={favorites.includes(product.id)}
+                  onClick={() => toggleFavorite(product.id)}
+                ><Icon name="heart" /></button>
                 <div className="product-image">
                   {product.images[0] ? (
-                    <img src={product.images[0].public_url} alt={product.images[0].alt_text ?? product.name} />
+                    <img src={product.images[0].public_url} alt={product.images[0].alt_text ?? product.name} loading="lazy" decoding="async" />
                   ) : <CategoryArt icon="category" />}
                 </div>
                 <div className="product-info">
@@ -314,7 +342,6 @@ export function Storefront() {
                     <span className="old-price">{formatMoney(product.compare_at_price_cents)}</span>
                   )}
                   <strong>{formatMoney(product.price_cents)}</strong>
-                  <div className="rating"><span>★★★★★</span><small>(128)</small></div>
                 </div>
                 <button
                   type="button"
@@ -322,7 +349,7 @@ export function Storefront() {
                   disabled={!storeContext || product.variants_count > 0 || product.stock_quantity < 1}
                   onClick={() => addToCart(product)}
                 >
-                  <Icon name="cart" />{!storeContext || product.stock_quantity < 1 ? "Indisponível" : product.variants_count > 0 ? "Escolher variações" : "Comprar"}
+                  <Icon name="cart" />{!storeContext || product.stock_quantity < 1 ? "Indisponível" : product.variants_count > 0 ? "Variações em breve" : "Comprar"}
                 </button>
               </article>
             ))}
@@ -330,11 +357,6 @@ export function Storefront() {
           {filteredProducts.length === 0 && <p className="empty-products">Nenhum produto disponível no momento.</p>}
         </section>
 
-        <section className="offer-banner" id="promocoes">
-          <div className="offer-icon"><Icon name="tag" /></div>
-          <div><strong>Ofertas da semana</strong><span>Descontos imperdíveis por tempo limitado!</span></div>
-          <button type="button">Aproveitar agora</button>
-        </section>
       </div>
       {cartOpen && (
         <aside className="cart-panel" aria-label="Carrinho e finalização do pedido">
