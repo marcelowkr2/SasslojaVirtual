@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AuraModa",
-  description: "Moda, beleza e estilo para todos os momentos.",
+  title: "VitrinePro | Sua loja",
+  description: "Confira produtos e faça pedidos diretamente com a loja.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -108,6 +108,12 @@ export function Storefront() {
     void resolveAndLoadStore();
   }, []);
 
+  useEffect(() => {
+    document.title = storeBranding?.name
+      ? `${storeBranding.name} | VitrinePro`
+      : "VitrinePro | Sua loja";
+  }, [storeBranding?.name]);
+
   const filteredProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
     return products.filter((product) =>
@@ -237,8 +243,8 @@ export function Storefront() {
   const nameParts = storeName.split(/\s+/);
   const logoTextFirst = nameParts[0] || "Aura";
   const logoTextRest = nameParts.slice(1).join(" ");
-  const headline = storeBranding?.settings?.headline || "Estilo que te acompanha";
-  const subtitle = storeBranding?.settings?.subtitle || "Moda, beleza e lifestyle para todos os momentos.";
+  const headline = storeBranding?.settings?.headline || "Encontre o que você procura";
+  const subtitle = storeBranding?.settings?.subtitle || "Confira os produtos disponíveis. A loja confirmará o pagamento e o frete.";
   const bannerUrl = storeBranding?.settings?.bannerUrl;
   const logoUrl = storeBranding?.settings?.logoUrl;
 
@@ -251,7 +257,7 @@ export function Storefront() {
             : <><span>{logoTextFirst}</span>{logoTextRest && <strong>{logoTextRest}</strong>}</>}
         </a>
         <nav className="store-nav" aria-label="Navegação da loja">
-          <a href="#categories" onClick={() => setSelectedCategoryId(null)}>Categorias</a>
+          {categories.length > 0 && <a href="#categories" onClick={() => setSelectedCategoryId(null)}>Categorias</a>}
           <a href="#products">Produtos</a>
         </nav>
         <form className="store-search" onSubmit={(event) => event.preventDefault()}>
@@ -268,18 +274,15 @@ export function Storefront() {
       <div className="store-content">
         <section className="hero" id="novidades">
           <div className="hero-copy">
-            <span className="hero-kicker">NOVA COLEÇÃO</span>
+            <span className="hero-kicker">LOJA ONLINE</span>
             <h1>{headline}</h1>
             <p>{subtitle}</p>
             <a href="#products">Ver produtos</a>
           </div>
           <div className="hero-art" aria-hidden="true">
-            <div className="hero-flower hero-flower-left" />
-            <div className="hero-flower hero-flower-right" />
-            <img
-              src={bannerUrl || "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=850&q=90"}
-              alt={storeName}
-            />
+            {bannerUrl
+              ? <img src={bannerUrl} alt="" />
+              : <div className="hero-art-placeholder"><span>{storeName}</span></div>}
           </div>
         </section>
 
@@ -290,26 +293,28 @@ export function Storefront() {
           <Benefit icon="truck" title="Frete sob consulta" text="Confirmado pela loja" />
         </section>
 
-        <section className="category-section" id="categories">
-          <div className="section-heading">
-            <h2>Categorias</h2>
-            <button type="button" onClick={() => setSelectedCategoryId(null)}>Ver todas</button>
-          </div>
-          <div className="category-grid">
-            {categories.map((category) => (
-              <button
-                type="button"
-                className={`category-card${selectedCategoryId === category.id ? " selected" : ""}`}
-                key={category.id}
-                aria-pressed={selectedCategoryId === category.id}
-                onClick={() => setSelectedCategoryId((current) => current === category.id ? null : category.id)}
-              >
-                <span className={`category-illustration ${category.icon ?? "category"}`}><CategoryArt icon={category.icon ?? "category"} /></span>
-                <strong>{category.name}</strong>
-              </button>
-            ))}
-          </div>
-        </section>
+        {categories.length > 0 && (
+          <section className="category-section" id="categories">
+            <div className="section-heading">
+              <h2>Categorias</h2>
+              <button type="button" onClick={() => setSelectedCategoryId(null)}>Ver todas</button>
+            </div>
+            <div className="category-grid">
+              {categories.map((category) => (
+                <button
+                  type="button"
+                  className={`category-card${selectedCategoryId === category.id ? " selected" : ""}`}
+                  key={category.id}
+                  aria-pressed={selectedCategoryId === category.id}
+                  onClick={() => setSelectedCategoryId((current) => current === category.id ? null : category.id)}
+                >
+                  <span className={`category-illustration ${category.icon ?? "category"}`}><CategoryArt icon={category.icon ?? "category"} /></span>
+                  <strong>{category.name}</strong>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="product-section" id="products">
           <div className="section-heading">
@@ -354,7 +359,18 @@ export function Storefront() {
               </article>
             ))}
           </div>
-          {filteredProducts.length === 0 && <p className="empty-products">Nenhum produto disponível no momento.</p>}
+          {filteredProducts.length === 0 && (
+            <div className="empty-products">
+              <span className="empty-products-icon"><Icon name="search" /></span>
+              <strong>{search.trim() || selectedCategoryId ? "Nenhum produto encontrado" : "Catálogo em preparação"}</strong>
+              <p>{search.trim() || selectedCategoryId
+                ? "Tente outro termo ou remova os filtros."
+                : "Esta loja ainda não publicou produtos. Volte em breve."}</p>
+              {(search.trim() || selectedCategoryId) && (
+                <button type="button" onClick={() => { setSelectedCategoryId(null); setSearch(""); }}>Limpar filtros</button>
+              )}
+            </div>
+          )}
         </section>
 
       </div>
