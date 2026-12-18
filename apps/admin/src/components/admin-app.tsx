@@ -226,6 +226,26 @@ export function AdminApp() {
     }
   }
 
+  async function updateStoreStatus(status: "draft" | "active") {
+    if (!session || !selectedStore) return;
+    setBrandingSaving(true);
+    setNotice("");
+    setDashboardError("");
+    try {
+      await apiRequest(
+        `tenant/tenants/${session.membership.tenantId}/stores/${selectedStore.id}/status`,
+        { method: "PATCH", body: JSON.stringify({ status }) },
+        session.accessToken,
+      );
+      setNotice(status === "active" ? "Loja ativada." : "Loja voltou para rascunho.");
+      await loadDashboard(session);
+    } catch (error) {
+      setDashboardError(errorMessage(error));
+    } finally {
+      setBrandingSaving(false);
+    }
+  }
+
   async function uploadStoreBranding(kind: "logo" | "banner", file: File | undefined) {
     if (!session || !selectedStore || !file) return;
     setBrandingSaving(true);
@@ -525,6 +545,14 @@ export function AdminApp() {
                     )}
                   </form>
                   <div className="store-branding-actions">
+                    <button
+                      className="button button-light"
+                      type="button"
+                      onClick={() => void updateStoreStatus(selectedStore.status === "active" ? "draft" : "active")}
+                      disabled={brandingSaving}
+                    >
+                      {brandingSaving ? "Atualizando..." : selectedStore.status === "active" ? "Desativar loja" : "Ativar loja"}
+                    </button>
                     <a
                       className="button button-light"
                       href={

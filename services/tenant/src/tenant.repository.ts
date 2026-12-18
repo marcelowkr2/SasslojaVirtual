@@ -187,6 +187,17 @@ export class TenantRepository implements OnModuleInit, OnModuleDestroy {
     return result.rows[0] ?? null;
   }
 
+  async updateStoreStatus(tenantId: string, storeId: string, status: "draft" | "active") {
+    const result = await this.pool.query(
+      `UPDATE tenant.stores
+       SET status=$3, updated_at=now()
+       WHERE tenant_id=$1 AND id=$2
+       RETURNING id,tenant_id,name,slug,status,settings,created_at,updated_at`,
+      [tenantId, storeId, status],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async addDomain(tenantId: string, storeId: string, domain: string, type: string) {
     const result = await this.pool.query(
       "INSERT INTO tenant.store_domains(tenant_id,store_id,domain,type,status) VALUES($1,$2,lower($3),$4,$5) RETURNING id,tenant_id,store_id,domain,type,status",

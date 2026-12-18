@@ -21,6 +21,9 @@ const BrandingSchema = z.object({
   headline: z.string().trim().max(160).nullable().optional(),
   subtitle: z.string().trim().max(300).nullable().optional(),
 }).strict();
+const StoreStatusSchema = z.object({
+  status: z.enum(["draft", "active"]),
+}).strict();
 
 @Controller()
 export class TenantController {
@@ -153,6 +156,23 @@ export class TenantController {
       this.roles(rolesHeader),
       storeId,
       BrandingSchema.parse(body),
+    );
+  }
+
+  @Patch("/tenants/:tenantId/stores/:storeId/status")
+  updateStoreStatus(
+    @Param("tenantId") tenantId: string,
+    @Param("storeId", new ParseUUIDPipe()) storeId: string,
+    @Body() body: unknown,
+    @Headers("x-authenticated-tenant-id") authenticatedTenantId: string,
+    @Headers("x-authenticated-roles") rolesHeader: string,
+  ) {
+    this.ensureTenant(tenantId, authenticatedTenantId);
+    return this.service.updateStoreStatus(
+      tenantId,
+      this.roles(rolesHeader),
+      storeId,
+      StoreStatusSchema.parse(body).status,
     );
   }
 

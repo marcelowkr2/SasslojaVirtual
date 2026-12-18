@@ -12,7 +12,17 @@ class StoreLookupRepository extends TenantRepository {
   }
 
   override async resolveDomain(domain: string) {
-    return { domain, status: domain.startsWith("pending.") ? "pending" : "active" };
+    return {
+      domain,
+      status: domain.startsWith("pending.") ? "pending" : "active",
+      store_status: domain.startsWith("draft.") ? "draft" : "active",
+    };
+  }
+
+  override async updateStoreStatus(tenantId: string, storeId: string, status: "draft" | "active") {
+    return tenantId === "tenant-id" && storeId === "store-id"
+      ? { id: storeId, tenant_id: tenantId, status }
+      : null;
   }
 
   override async listPlatformTenants(search: string, limit: number, offset: number) {
@@ -75,7 +85,15 @@ describe("TenantService", () => {
     const service = new TenantService(new StoreLookupRepository());
 
     await expect(service.resolveDomain("pending.example.com")).resolves.toBeNull();
+    await expect(service.resolveDomain("draft.example.com")).resolves.toBeNull();
     await expect(service.resolveDomain("active.example.com")).resolves.toMatchObject({ status: "active" });
+  });
+
+  it("allows tenant managers to activate a store", async () => {
+    const service = new TenantService(new StoreLookupRepository());
+
+    await expect(service.updateStoreStatus("tenant-id", ["manager"], "store-id", "active"))
+      .resolves.toMatchObject({ status: "active" });
   });
 
   it("restricts the platform tenant directory to superadmins", async () => {

@@ -101,6 +101,18 @@ export class TenantService {
     return this.repository.updateStoreSettings(tenantId, storeId, settings, input.name);
   }
 
+  async updateStoreStatus(
+    tenantId: string,
+    actorRoles: string[],
+    storeId: string,
+    status: "draft" | "active",
+  ) {
+    this.requireRole(actorRoles, ["owner", "administrator", "manager"]);
+    const store = await this.repository.findStore(tenantId, storeId);
+    if (!store) throw new NotFoundException("Store not found");
+    return this.repository.updateStoreStatus(tenantId, storeId, status);
+  }
+
   async getStoreReference(tenantId: string, storeId: string) {
     const store = await this.repository.findStore(tenantId, storeId);
     if (!store) throw new NotFoundException("Store not found");
@@ -138,7 +150,9 @@ export class TenantService {
 
   async resolveDomain(domain: string) {
     const resolution = await this.repository.resolveDomain(domain);
-    return resolution?.status === "active" ? resolution : null;
+    return resolution?.status === "active" && resolution.store_status === "active"
+      ? resolution
+      : null;
   }
 
   listDomains(tenantId: string, actorRoles: string[], storeId: string) {
